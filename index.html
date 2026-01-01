@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>نظام متابعة الموظفين - Firebase</title>
+<style>
+*{box-sizing:border-box;font-family:Cairo,sans-serif}
+body{
+  min-height:100vh;
+  background:linear-gradient(135deg,#5a189a,#9d4edd);
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  color:white;
+}
+.container{
+  width:95%;
+  max-width:800px;
+  background:rgba(255,255,255,.08);
+  padding:20px;
+  border-radius:15px;
+  animation:fade .7s ease;
+}
+.hidden{display:none}
+h2{text-align:center;margin-bottom:15px}
+.flex{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+input,select,button{
+  padding:10px;border-radius:8px;border:none;outline:none;flex:1
+}
+button{
+  background:#7b2cbf;color:white;cursor:pointer;transition:.3s
+}
+button:hover{background:#9d4edd}
+table{
+  width:100%;border-collapse:collapse;margin-top:15px
+}
+th,td{
+  border:1px solid #ccc;padding:8px;text-align:center
+}
+th{background:#7b2cbf}
+.action{cursor:pointer}
+#analysis{margin-top:15px;background:rgba(0,0,0,.2);padding:10px;border-radius:10px}
+@keyframes fade{
+  from{opacity:0;transform:translateY(20px)}
+  to{opacity:1;transform:translateY(0)}
+}
+</style>
+</head>
+<body>
+
+<!-- AUTH -->
+<div id="auth" class="container">
+<h2>تسجيل الدخول / إنشاء حساب</h2>
+<div class="flex">
+  <input id="authUser" placeholder="اسم المستخدم">
+  <input id="authPass" type="password" placeholder="كلمة المرور">
+</div>
+<div class="flex">
+  <button id="registerBtn">إنشاء حساب</button>
+  <button id="loginBtn">تسجيل دخول</button>
+</div>
+<p id="authMsg" style="text-align:center"></p>
+</div>
+
+<!-- APP -->
+<div id="app" class="container hidden">
+<h2>لوحة متابعة الموظفين</h2>
+<button onclick="logout()" style="background:#c1121f;width:100%">تسجيل خروج</button>
+
+<hr>
+
+<h3>إضافة موظف</h3>
+<div class="flex">
+  <input id="empName" placeholder="اسم الموظف">
+  <input id="empNum" placeholder="رقم العامل">
+  <button id="addEmpBtn">إضافة</button>
+</div>
+
+<h3>تسجيل حضور / غياب</h3>
+<div class="flex">
+  <select id="empSelect"></select>
+  <select id="status">
+    <option value="present">حضور</option>
+    <option value="absent">غياب</option>
+  </select>
+  <input id="rating" type="number" placeholder="تقييم /10">
+  <input id="note" placeholder="ملاحظات">
+  <button id="addRecBtn">تسجيل</button>
+</div>
+
+<input id="search" placeholder="بحث بالاسم أو الرقم">
+
+<table>
+<thead>
+<tr>
+<th>الاسم</th>
+<th>الرقم</th>
+<th>التاريخ</th>
+<th>الحالة</th>
+<th>التقييم</th>
+<th>ملاحظات</th>
+<th>✏️</th>
+<th>🗑️</th>
+</tr>
+</thead>
+<tbody id="table"></tbody>
+</table>
+
+<div id="analysis"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-app.js";
+import { getFirestore, doc, setDoc, getDoc, collection, getDocs, updateDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-firestore.js";
+
+const firebaseConfig = {
+    apiKey: "AIzaSyBB_Hlq8BGkLVTPcDoOm8U3ItVFCzQlKh4",
+    authDomain: "we-service-cc1b8.firebaseapp.com",
+    projectId: "we-service-cc1b8",
+    storageBucket: "we-service-cc1b8.appspot.com",
+    messagingSenderId: "253754955102",
+    appId: "1:253754955102:web:c1717e20a7616dd2e7abcf"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
+// Elements
+const authUser = document.getElementById("authUser");
+const authPass = document.getElementById("authPass");
+const authMsg = document.getElementById("authMsg");
+const empName = document.getElementById("empName");
+const empNum = document.getElementById("empNum");
+const empSelect = document.getElementById("empSelect");
+const table = document.getElementById("table");
+const status = document.getElementById("status");
+const rating = document.getElementById("rating");
+const note = document.getElementById("note");
+
+let currentUser = localStorage.getItem("currentUser");
+
+// AUTH FUNCTIONS
+async function register(){
+    if(!authUser.value || !authPass.value) return;
+    const userRef = doc(db, "users", authUser.value);
+    const userSnap = await getDoc(userRef);
+    if(userSnap.exists()){ authMsg.innerText="المستخدم موجود"; return; }
+    await setDoc(userRef, { password: authPass.value });
+    authMsg.innerText="تم إنشاء الحساب، سجل الدخول";
+}
+
+async function login(){
+    if(!authUser.value || !authPass.value) return;
+    const userRef = doc(db, "users", authUser.value);
+    const userSnap = await getDoc(userRef);
+    if(!userSnap.exists() || userSnap.data().password !== authPass.value){
+        authMsg.innerText="بيانات خاطئة"; return;
+    }
+    currentUser = authUser.value;
+    localStorage.setItem("currentUser", currentUser);
+    document.getElementById("auth").classList.add("hidden");
+    document.getElementById("app").classList.remove("hidden");
+    loadEmployees();
+    loadRecords();
+}
+
+function logout(){
+    localStorage.removeItem("currentUser");
+    location.reload();
+}
+
+// EMPLOYEES
+async function addEmployee(){
+    if(!empName.value || !empNum.value) return;
+    const empRef = doc(db, "users", currentUser, "employees", empNum.value);
+    await setDoc(empRef, { name: empName.value, number: empNum.value });
+    empName.value = empNum.value = "";
+    loadEmployees();
+}
+
+async function loadEmployees(){
+    const empCol = collection(db, "users", currentUser, "employees");
+    const empSnap = await getDocs(empCol);
+    empSelect.innerHTML = "";
+    empSnap.forEach(e=>{
+        empSelect.innerHTML += `<option value="${e.id}">${e.data().name}</option>`;
+    });
+    loadRecords();
+}
+
+// RECORDS
+async function addRecord(){
+    const empId = empSelect.value;
+    if(!empId) return;
+    const date = new Date().toISOString().split("T")[0];
+    const recRef = doc(db, "users", currentUser, "records", empId+"_"+date);
+    const recSnap = await getDoc(recRef);
+    if(recSnap.exists()){ alert("تم تسجيل هذا اليوم بالفعل"); return;}
+    await setDoc(recRef, {
+        empId,
+        date,
+        status: status.value,
+        rating: parseInt(rating.value)||0,
+        note: note.value
+    });
+    rating.value = note.value = "";
+    loadRecords();
+}
+
+async function loadRecords(){
+    const recCol = collection(db, "users", currentUser, "records");
+    const recSnap = await getDocs(recCol);
+    table.innerHTML = "";
+    for(const r of recSnap.docs){
+        const data = r.data();
+        const empRef = doc(db, "users", currentUser, "employees", data.empId);
+        const empSnap = await getDoc(empRef);
+        const empNameVal = empSnap.exists()? empSnap.data().name : "غير معروف";
+        const empNumVal = empSnap.exists()? empSnap.data().number : "-";
+        table.innerHTML += `
+        <tr>
+          <td>${empNameVal}</td>
+          <td>${empNumVal}</td>
+          <td>${data.date}</td>
+          <td>${data.status=="absent"?"غياب":"حضور"}</td>
+          <td>${data.rating}</td>
+          <td>${data.note||"-"}</td>
+          <td class="action" onclick="editRecord('${r.id}')">✏️</td>
+          <td class="action" onclick="deleteRecord('${r.id}')">🗑️</td>
+        </tr>`;
+    }
+}
+
+async function editRecord(id){
+    const recRef = doc(db, "users", currentUser, "records", id);
+    const recSnap = await getDoc(recRef);
+    if(!recSnap.exists()) return;
+    const data = recSnap.data();
+    const newRating = parseInt(prompt("التقييم",data.rating))||data.rating;
+    const newNote = prompt("الملاحظات",data.note)||data.note;
+    await updateDoc(recRef, { rating: newRating, note: newNote });
+    loadRecords();
+}
+
+async function deleteRecord(id){
+    if(!confirm("حذف السجل؟")) return;
+    await deleteDoc(doc(db, "users", currentUser, "records", id));
+    loadRecords();
+}
+
+// Event Listeners
+document.getElementById("registerBtn").addEventListener("click", register);
+document.getElementById("loginBtn").addEventListener("click", login);
+document.getElementById("addEmpBtn").addEventListener("click", addEmployee);
+document.getElementById("addRecBtn").addEventListener("click", addRecord);
+
+</script>
+</body>
+</html>
